@@ -1,0 +1,230 @@
+SET QUOTED_IDENTIFIER ON
+SET ANSI_NULLS ON
+GO
+
+
+
+
+CREATE VIEW [dbo].[OperationPlanWasteContracts] AS
+WITH BinDetailsCTE AS (
+    -- First Query for WasteContract
+    SELECT 
+        A.Id AS WasteContractID,
+		24 AS WasteType,
+        STUFF(
+            (
+                SELECT ', ' + CAST(SUM(F.BinCount) AS VARCHAR(10)) + ' (' + G.ArabicName + ')'
+                FROM 
+                    (SELECT COUNT(1) AS BinCount, F.WasteContractId, E.BinTypeCode, E.BinTagNumber
+                     FROM [Contract].WasteContractBin F 
+                     INNER JOIN Qualification.Bin E ON E.Id = F.BinId
+                     GROUP BY F.WasteContractId, E.BinTypeCode, E.BinTagNumber
+                    ) F                  
+                INNER JOIN [Admin].BinType G ON G.Id = F.BinTypeCode
+                WHERE F.WasteContractId = A.Id
+                GROUP BY G.ArabicName
+                FOR XML PATH(''), TYPE
+            ).value('.', 'NVARCHAR(MAX)'), 1, 2, ''
+        ) AS BinDetails,
+
+        '[' + STUFF(
+            (
+                SELECT 
+				', ' + 
+				'{' +
+					'Type:' + '''' + F.ArabicName + '''' + ',' +
+					'TagNumber:' + '''' + F.BinTagNumber + '''' + ',' +
+					'BinWeight:' + '''' + CAST(F.BinWeight AS NVARCHAR(MAX)) + '''' +
+				'}'
+                FROM 
+                    (SELECT E.Id, E.BinTagNumber, G.ArabicName, F.WasteContractId ,G.[Value] AS BinWeight
+                     FROM [Contract].WasteContractBin F 
+                     INNER JOIN Qualification.Bin E ON E.Id = F.BinId
+                     INNER JOIN [Admin].BinType G ON G.Id = E.BinTypeCode
+                     WHERE F.WasteContractId = A.Id AND A.IsActive = 1 AND A.IsDeleted = 0
+                    ) F                  
+                WHERE F.WasteContractId = A.Id
+                FOR XML PATH(''), TYPE
+            ).value('.', 'NVARCHAR(MAX)'), 1, 2, ''
+        ) + ']' AS BinTagNumbers,
+
+        (SELECT SUM(F.BinCount)
+         FROM 
+             (SELECT COUNT(1) AS BinCount, F.WasteContractId
+              FROM [Contract].WasteContractBin F 
+              GROUP BY F.WasteContractId, F.BinId
+             ) F
+         WHERE F.WasteContractId = A.Id
+        ) AS TotalBinCount
+    FROM [Contract].WasteContract A
+
+    UNION ALL
+
+    -- Second Query for ConstructionWasteContract
+    SELECT 
+        A.Id AS WasteContractID,
+		156 AS WasteType,
+        STUFF(
+            (
+                SELECT ', ' + CAST(SUM(F.BinCount) AS VARCHAR(10)) + ' (' + G.ArabicName + ')'
+                FROM 
+                    (SELECT COUNT(1) AS BinCount, F.ConstructionWasteContractId, E.BinTypeCode, E.BinTagNumber
+                     FROM [Contract].ConstructionWasteContractBin F 
+                     INNER JOIN Qualification.Bin E ON E.Id = F.BinId
+                     GROUP BY F.ConstructionWasteContractId, E.BinTypeCode, E.BinTagNumber
+                    ) F                  
+                INNER JOIN [Admin].BinType G ON G.Id = F.BinTypeCode
+                WHERE F.ConstructionWasteContractId = A.Id
+                GROUP BY G.ArabicName
+                FOR XML PATH(''), TYPE
+            ).value('.', 'NVARCHAR(MAX)'), 1, 2, ''
+        ) AS BinDetails,
+
+        '[' + STUFF(
+            (
+                SELECT 
+				', ' + 
+				'{' +
+					'Type:' + '''' + F.ArabicName + '''' + ',' +
+					'TagNumber:' + '''' + ISNULL(F.BinTagNumber,'-') + '''' + ',' +
+					'BinWeight:' + '''' + CAST(F.BinWeight AS NVARCHAR(MAX)) + '''' +
+				'}'
+                FROM 
+                    (SELECT E.Id, E.BinTagNumber, G.ArabicName, F.ConstructionWasteContractId ,G.[Value] AS BinWeight
+                     FROM [Contract].ConstructionWasteContractBin F 
+                     INNER JOIN Qualification.Bin E ON E.Id = F.BinId
+                     INNER JOIN [Admin].BinType G ON G.Id = E.BinTypeCode
+                     WHERE F.ConstructionWasteContractId = A.Id AND A.IsActive = 1 AND A.IsDeleted = 0
+                    ) F                  
+                WHERE F.ConstructionWasteContractId = A.Id
+                FOR XML PATH(''), TYPE
+            ).value('.', 'NVARCHAR(MAX)'), 1, 2, ''
+        ) + ']' AS BinTagNumbers,
+
+        (SELECT SUM(F.BinCount)
+         FROM 
+             (SELECT COUNT(1) AS BinCount, F.ConstructionWasteContractId
+              FROM [Contract].ConstructionWasteContractBin F 
+              GROUP BY F.ConstructionWasteContractId, F.BinId
+             ) F
+         WHERE F.ConstructionWasteContractId = A.Id
+        ) AS TotalBinCount
+    FROM [Contract].ConstructionWasteContract A
+)
+SELECT 
+    ProducerName,
+    ContractNumber,
+    MunicipalityName,
+    SubMunicipalityName,
+    NeighborhoodName,
+    MunicipalityGISCODE,
+    SubMunicipalityGISCODE,
+    NeighborhoodCode,
+    Longitude,
+    Latitude,
+    BinDetails,
+    BinTagNumbers,
+    TotalBinCount,
+    WasteContractID,
+    OperationPlanID,
+    CRLicenseId,
+    HasOperationPlanAlready,
+    FromDate,
+    ToDate,
+    FromTime,
+    ToTime,
+    RequiredDays,
+	CombinedResults.WasteType,
+	CombinedResults.IsSourceCollection,
+	CombinedResults.VisitFrequency
+FROM (
+    SELECT 
+        C.ProducerName AS ProducerName,
+        A.ContractNumber,
+        G.ArabicName AS MunicipalityName,
+        J.ArabicName AS SubMunicipalityName,
+        H.ArabicName AS NeighborhoodName,
+        G.GISCODE AS MunicipalityGISCODE,
+        J.GISCODE AS SubMunicipalityGISCODE,
+        CAST(H.Code AS FLOAT) AS NeighborhoodCode,
+        C.longitude,
+        C.latitude,
+        BD.BinDetails,
+        BD.BinTagNumbers,
+        BD.TotalBinCount,
+        A.Id AS WasteContractID,
+        0 AS OperationPlanID,
+        A.CRLicenseId,
+        0 AS HasOperationPlanAlready,
+        GETDATE() AS FromDate,
+        GETDATE() AS ToDate,
+        GETDATE() AS FromTime,
+        GETDATE() AS ToTime,
+        GETDATE() AS RequiredDays,
+		'Commercial' AS WasteType,
+		C.IsSourceCollection,
+		C.VisitFrequency
+    FROM [Contract].WasteContract A
+    INNER JOIN Qualification.CRLicense B ON B.Id = A.CRLicenseId
+    INNER JOIN [Contract].ContractApplication C ON C.WasteContractId = A.Id
+    INNER JOIN Qualification.[Application] E ON E.CRLicenseId = B.Id
+    INNER JOIN Shared.BaladiAccount F ON F.Id = E.BaladiAccountId
+    INNER JOIN Shared.Municipality G ON G.Id = C.MunicipalityId
+    INNER JOIN Shared.Neighborhood H ON H.Id = C.NeighborhoodId
+    INNER JOIN Shared.SubMunicipality J ON J.Id = C.SubMunicipalityId
+    INNER JOIN BinDetailsCTE BD ON BD.WasteContractID = A.Id AND BD.WasteType = 24
+    WHERE A.IsActive = 1 AND A.IsDeleted = 0
+      AND B.IsActive = 1 AND B.IsDeleted = 0 
+      AND E.SubApplicationTypeCode = 108
+      AND E.ApplicationStatusCode = 77
+      AND BD.TotalBinCount IS NOT NULL
+	  AND C.ContractStatusCode = 140
+
+    UNION ALL
+
+    SELECT 
+        PB.NameAR AS ProducerName,
+        A.ContractNumber,
+        G.ArabicName AS MunicipalityName,
+        J.ArabicName AS SubMunicipalityName,
+        H.ArabicName AS NeighborhoodName,
+        G.GISCODE AS MunicipalityGISCODE,
+        J.GISCODE AS SubMunicipalityGISCODE,
+        CAST(H.Code AS FLOAT) AS NeighborhoodCode,
+        C.longitude,
+        C.latitude,
+        BD.BinDetails,
+        BD.BinTagNumbers,
+        BD.TotalBinCount,
+        A.Id AS WasteContractID,
+        0 AS OperationPlanID,
+        A.CRLicenseId,
+        0 AS HasOperationPlanAlready,
+        GETDATE() AS FromDate,
+        GETDATE() AS ToDate,
+        GETDATE() AS FromTime,
+        GETDATE() AS ToTime,
+        GETDATE() AS RequiredDays,
+		'Construction' AS WasteType,
+		0,
+		1
+    FROM [Contract].ConstructionWasteContract A
+    INNER JOIN Qualification.CRLicense B ON B.Id = A.CRLicenseId
+    INNER JOIN [Contract].ConstructionContractApplication C ON C.ConstructionWasteContractId = A.Id
+    INNER JOIN Qualification.[Application] E ON E.CRLicenseId = B.Id
+    INNER JOIN Shared.BaladiAccount F ON F.Id = E.BaladiAccountId
+    INNER JOIN Shared.BaladiAccount PB ON PB.Id = IIF(C.ConstructionContractTypeCode = 394, C.EngineeringOfficeBaladiAccountId, C.ProducerBaladiAccountId)
+    INNER JOIN Shared.Municipality G ON G.Id = C.MunicipalityId
+    INNER JOIN Shared.Neighborhood H ON H.Id = C.NeighborhoodId
+    INNER JOIN Shared.SubMunicipality J ON J.Id = C.SubMunicipalityId
+    INNER JOIN BinDetailsCTE BD ON BD.WasteContractID = A.Id AND BD.WasteType = 156
+    WHERE A.IsActive = 1 AND A.IsDeleted = 0
+      AND B.IsActive = 1 AND B.IsDeleted = 0 
+      AND E.SubApplicationTypeCode = 108
+      AND E.ApplicationStatusCode = 77
+      AND BD.TotalBinCount IS NOT NULL
+      AND A.ExpiryDate >= GETDATE()
+	  AND C.ContractStatusCode = 140
+
+) AS CombinedResults
+GO
